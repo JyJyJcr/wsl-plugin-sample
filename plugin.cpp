@@ -25,45 +25,43 @@ std::vector<char> ReadFromSocket(SOCKET socket)
     return content;
 }
 
-HRESULT OnVmStarted(const WSLSessionInformation* Session, const WSLVmCreationSettings* Settings)
+std::vector<const char*> arguments = { "/bin/true", nullptr };
+
+HRESULT TestCommand(const WSLSessionInformation* Session, const WSLDistributionInformation* Distribution)
 {
-    g_logfile << "VM created. SessionId=" << Session->SessionId
-        << ", CustomConfigurationFlags=" << Settings->CustomConfigurationFlags << std::endl;
-
-    // Launch cat /proc/version to get the VM's kernel version
-    std::vector<const char*> arguments = { "/bin/cat", "/proc/version", nullptr };
+    if (Session == nullptr){
+        return E_POINTER;
+    }
     SOCKET socket{};
+    HRESULT result;
+    if (Distribution == nullptr){
+        result = g_api->ExecuteBinary(Session->SessionId, arguments[0], arguments.data(), &socket);
+    }else{
+        result = g_api->ExecuteBinaryInDistribution(Session->SessionId, &Distribution->Id, arguments[0], arguments.data(), &socket);
+    }
 
-    auto result = g_api->ExecuteBinary(Session->SessionId, arguments[0], arguments.data(), &socket);
-    if (FAILED(result))
+    g_logfile << "Exec on " << (Distribution == nullptr ? "VM" : "Distro");
+
+    if (SUCCEEDED(result))
     {
-        g_logfile << "Failed to create process, " << result << std::endl;
-
-        return result;
+        g_logfile <<" succeeded." << std::endl;
+    }else{
+        g_logfile <<" failed: " << result << std::endl;
     }
 
     // Read the process' output.
     auto output = ReadFromSocket(socket);
     closesocket(socket);
 
-    if (output.empty())
-    {
-        g_logfile << "cat /proc/version returned no output" << std::endl;
-        return S_OK;
-    }
+    return S_OK;
+}
 
-    if (output.back() == '\n')
-    {
-        output.pop_back(); // Remove extra LF to clean the output.
-    }
+HRESULT OnVmStarted(const WSLSessionInformation* Session, const WSLVmCreationSettings* Settings)
+{
+    g_logfile << "VM created. SessionId=" << Session->SessionId
+        << ", CustomConfigurationFlags=" << Settings->CustomConfigurationFlags << std::endl;
 
-    if (output.back() != '\0')
-    {
-        output.emplace_back('\0'); // Make sure string is null terminated.
-    }
-
-    g_logfile << "Kernel version info: " << output.data() << std::endl;
-
+    TestCommand(Session, nullptr);
     return S_OK;
 }
 
@@ -71,6 +69,7 @@ HRESULT OnVmStopping(const WSLSessionInformation* Session)
 {
     g_logfile << "VM Stopping. SessionId=" << Session->SessionId << std::endl;
 
+    TestCommand(Session, nullptr);
     return S_OK;
 }
 
@@ -82,6 +81,8 @@ HRESULT OnDistroStarted(const WSLSessionInformation* Session, const WSLDistribut
         << ", Package=" << converter.to_bytes(Distribution->PackageFamilyName) << ", PidNs=" << Distribution->PidNamespace
         << ", InitPid=" << Distribution->InitPid << std::endl;
 
+    TestCommand(Session, nullptr);
+    TestCommand(Session, Distribution);
     return S_OK;
 }
 
@@ -93,6 +94,8 @@ HRESULT OnDistroStopping(const WSLSessionInformation* Session, const WSLDistribu
         << ", package=" << converter.to_bytes(Distribution->PackageFamilyName) << ", PidNs=" << Distribution->PidNamespace
         << ", InitPid=" << Distribution->InitPid << std::endl;
 
+    TestCommand(Session, nullptr);
+    TestCommand(Session, Distribution);
     return S_OK;
 }
 
